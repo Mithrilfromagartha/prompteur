@@ -1,0 +1,234 @@
+<!doctype html><html lang="fr"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Prompteur"><meta name="theme-color" content="#04121c"></head><body><title>Prompteur Émerveillement</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+  /* Un iPhone posé en paysage devant Charles : un morceau de phrase à la fois, le plus gros possible, la suite en petit dessous. */
+  :root {
+    --fond:#04121c; --panneau:#0b2433; --filet:#1d4255; --texte:#f4f7f8; --discret:#8fb0bd;
+    --dit:#4f6f7c; --accent:#78e6dc; --alerte:#ffb15c;
+    --lecture:"Atkinson Hyperlegible","Segoe UI",Arial,sans-serif;
+    color-scheme:dark;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; overflow:hidden; background:var(--fond); color:var(--texte); font-family:var(--lecture); -webkit-text-size-adjust:100%; }
+  #app { height:100%; display:flex; flex-direction:column; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+  #haut { display:flex; align-items:center; gap:8px; padding-block:6px; font-size:15px; flex-wrap:wrap; }
+  #haut select { flex:1 1 12em; min-width:0; }
+  select, button { min-height:40px; padding:0 12px; border:1px solid var(--filet); border-radius:8px; background:var(--panneau); color:var(--texte); font:inherit; cursor:pointer; }
+  button:focus-visible, select:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  #go { background:var(--accent); border-color:var(--accent); color:var(--fond); font-weight:700; }
+  #go.actif { background:var(--panneau); border-color:var(--accent); color:var(--accent); }
+  #compte { color:var(--discret); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #etat { flex-basis:100%; color:var(--discret); font-size:13px; min-height:1.2em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #etat.alerte { color:var(--alerte); }
+  #scene { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:center; gap:.6em; cursor:pointer; user-select:none; -webkit-user-select:none; padding-block:4px 10px; }
+  #morceau { font-weight:700; line-height:1.18; text-wrap:balance; overflow-wrap:break-word; }
+  #morceau .dit { color:var(--dit); }
+  #suite { color:var(--discret); font-size:clamp(14px, 3.2vh, 22px); line-height:1.3; }
+  #suite b { color:var(--accent); font-weight:700; letter-spacing:.05em; font-size:.8em; margin-right:.5em; }
+  #fin { font-weight:700; color:var(--accent); }
+  /* Micro actif : la barre disparaît pour laisser toute la place au texte ; un petit bouton reste pour arrêter. */
+  body.joue #haut { display:none; }
+  #stop { position:fixed; top:calc(6px + env(safe-area-inset-top, 0px)); right:max(10px, env(safe-area-inset-right, 0px)); min-height:34px; padding:0 10px; opacity:.45; font-size:14px; z-index:2; }
+  body:not(.joue) #stop { display:none; }
+  body.sans-suite #suite { display:none; }
+  #taille { min-width:3.2em; text-align:center; color:var(--discret); font-variant-numeric:tabular-nums; }
+  @media (prefers-reduced-motion:no-preference) { #morceau { transition:opacity .15s; } }
+</style>
+
+<div id="app">
+  <header id="haut">
+    <select id="video" aria-label="Vidéo à tourner"></select>
+    <button id="go" type="button">Écouter ma voix</button>
+    <button id="prec" type="button" aria-label="Phrase précédente">‹</button>
+    <button id="suiv" type="button" aria-label="Phrase suivante">›</button>
+    <span id="compte"></span>
+    <button id="petit" type="button" aria-label="Texte plus petit">A−</button>
+    <span id="taille"></span>
+    <button id="grand" type="button" aria-label="Texte plus grand">A+</button>
+    <div id="etat"></div>
+  </header>
+  <button id="stop" type="button">■ Arrêter</button>
+  <main id="scene" aria-live="polite">
+    <div id="morceau"></div>
+    <div id="suite"></div>
+  </main>
+</div>
+
+<script>
+const VIDEOS = [{"date": "n° 1", "titre": "L'émotion qui calme ton corps", "morceaux": ["D'après la science, il y a une émotion qui calme l'inflammation dans ton corps mieux que toutes les autres.", "Et ce n'est sûrement pas celle que tu crois.", "Ce n'est pas l'amour, ce n'est pas la joie : c'est l'émerveillement.", "En effet, des chercheurs ont comparé les émotions positives, et ils ont vu que les gens qui s'émerveillaient le plus souvent avaient moins d'inflammation que les autres.", "Et ce n'est pas tout, parce que l'émerveillement agit aussi sur ton cerveau : il fait taire la petite voix qui rumine dans ta tête toute la journée.", "D'ailleurs, il y a une étude que j'adore.", "On a demandé à des gens de se balader en cherchant des choses qui les émerveillent, et de prendre des selfies pendant leurs balades.", "Eh bien au fil des semaines, on voyait de moins en moins leur tête sur les photos, et de plus en plus le paysage.", "Comme si leur ego prenait moins de place.", "Alors mets un peu plus d'émerveillement dans ta semaine, parce qu'en plus, c'est gratuit.", "C'est quoi, la dernière chose qui t'a vraiment émerveillé ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 2", "titre": "Le champignon aux petits bonshommes", "morceaux": ["Il y a un champignon qui fait voir la même chose à presque tous ceux qui le mangent, et personne ne comprend pourquoi.", "En Chine, dans la province du Yunnan, un hôpital reçoit chaque année plus de cent personnes pour le même problème : elles voient plein de tout petits êtres autour d'elles.", "Ce sont des petits bonshommes hauts comme le pouce, qui dansent, qui sautent partout et qui tombent de la table.", "Et pour ceux qui les voient, ils sont complètement réels.", "Or tous ces patients ont un point commun : ils ont mangé le même champignon, une sorte de cèpe qui s'appelle Lanmaoa asiatica.", "Là-bas, on le vend au marché, et quand il est bien cuit, il n'y a aucun problème.", "Mais quand il n'est pas assez cuit, les petits bonshommes débarquent.", "Et ça n'arrive pas qu'en Chine.", "Aux Philippines aussi, il y a des villages où un champignon fait voir exactement les mêmes petits êtres, et quand on a analysé son ADN, on a découvert que c'était la même espèce.", "En Papouasie, on raconte la même histoire depuis presque un siècle.", "Mais le plus fou, c'est qu'on ne sait toujours pas ce qui provoque ces visions, parce que ce champignon ne contient aucune drogue connue.", "Et l'effet peut mettre jusqu'à 24 heures à arriver.", "Alors qu'est-ce que ce champignon leur fait voir ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 3", "titre": "Des heures sous la DMT", "morceaux": ["D'habitude, la DMT ne fait effet que quelques minutes.", "Mais des scientifiques ont trouvé comment la faire durer beaucoup plus longtemps, et ce que les gens racontent est complètement dingue.", "Tout commence en 2016, quand un neuroscientifique, Andrew Gallimore, et un psychiatre, Rick Strassman, proposent de la donner en continu, avec une perfusion.", "Et ça marche : à Londres, des volontaires sont restés dans cet état pendant une demi-heure, et certaines personnes disent même y être restées des heures.", "C'est le cas d'un youtubeur, Chase Hughes, qui raconte avoir passé cinq heures sous perfusion et y avoir rencontré des êtres qui l'auraient opéré.", "Et pour lui, ces cinq heures ont paru durer six mois.", "Depuis, un centre dans les Caraïbes propose l'expérience au public, et ses organisateurs affirment que près de 80 % des participants rencontrent des entités.", "Mais ça devient encore plus étrange, parce que Gallimore veut maintenant envoyer là-bas des mathématiciens et des linguistes, pour étudier ce qu'ils voient.", "Pour l'instant, rien ne prouve que ces êtres existent en dehors de notre cerveau.", "Mais on commence à aller vérifier.", "Et toi, tu irais voir de l'autre côté ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 4", "titre": "Tester si les êtres de la DMT sont réels", "morceaux": ["Des scientifiques pensent avoir trouvé comment tester si les êtres de la DMT existent vraiment.", "Parce que quand on prend de la DMT, qui est un psychédélique extrêmement puissant, on a souvent l'impression d'être projeté dans une autre dimension, avec des êtres qui semblent plus réels que le réel.", "Pour la science, ce sont des hallucinations.", "Mais un chercheur, Donald Hoffman, propose une autre explication.", "Pour lui, la réalité n'est pas faite de matière, mais d'un réseau de consciences.", "Et ce que nous voyons ne serait qu'une interface, un peu comme les icônes sur l'écran de ton ordinateur.", "Autrement dit, notre cerveau nous montre ce qui nous sert à survivre, et il nous cache le reste.", "Son idée, c'est donc que la DMT élargirait ce qu'on peut percevoir, et qu'on verrait alors des choses qui sont d'habitude invisibles.", "Mais comment tester ça ?", "Grâce à la perfusion, qui permet de faire durer l'expérience.", "On pourrait voir si l'un de ces êtres sait quelque chose que la personne ne sait pas, par exemple une suite de couleurs, et comparer ce que racontent plusieurs personnes.", "Les auteurs le disent eux-mêmes : c'est une théorie qui n'est pas du tout prouvée.", "Mais si elle se confirmait un jour, il faudrait revoir tout ce qu'on appelle la réalité.", "Et toi, tu penses qu'ils sont réels ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 5", "titre": "Le centre de calcul vivant", "morceaux": ["Singapour vient de lancer un ordinateur biologique qui tourne avec des cellules de cerveau humain fabriquées en laboratoire.", "En réalité, c'est même tout un centre de données vivant, avec vingt de ces ordinateurs, créé par la faculté de médecine de Singapour et une start-up australienne, Cortical Labs.", "Ce sont les mêmes qui avaient appris à des neurones à jouer à des jeux vidéo.", "Mais alors, comment on fabrique un ordinateur pareil ?", "On part de cellules de peau ou de sang données par des adultes, qu'on ramène à l'état de cellules souches.", "Ensuite, on les transforme en neurones, et on les fait pousser directement sur une puce.", "Et c'est là que ça devient vraiment bizarre : comme ces neurones sont vivants, chaque ordinateur a son système de survie, avec des pompes, des filtres, la température du corps humain et un bouillon sucré pour les nourrir.", "Grâce à ça, ils peuvent vivre environ six mois.", "Et si on fait tout ça, c'est pour économiser de l'énergie, parce que ton cerveau fonctionne avec seulement vingt watts, comme une petite ampoule.", "Pour l'instant, ces neurones sont très loin d'être conscients.", "Mais à partir de combien de neurones pourraient-ils ressentir quelque chose ?", "Personne n'a la réponse, et c'est maintenant qu'il faut se poser la question.", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 6", "titre": "La souris au cerveau humain", "morceaux": ["Des scientifiques de Stanford ont donné à une souris un cortex humain à plus de 90 %.", "L'étude vient de sortir dans la revue Nature, et voilà comment ils ont fait.", "D'abord, ils ont fait naître des souris qui n'avaient presque pas de cortex, c'est-à-dire la couche ridée à la surface du cerveau.", "Ensuite, ils ont fabriqué des mini-cerveaux humains, des petites boules de tissu créées à partir de cellules souches, et ils les ont greffés à ces souriceaux.", "Et là, c'est fou : au bout de trois mois, le tissu humain formait environ 92 % de leur cortex.", "Pas tout le cerveau, seulement le cortex.", "Et ce tissu s'est connecté au reste, parfois jusqu'à la moelle épinière.", "L'intérêt, c'est de pouvoir observer comment un cerveau humain se développe dans un corps vivant, ce qui est presque impossible autrement.", "Est-ce que ces souris sont devenues plus intelligentes ?", "Non : pendant les tests, elles se comportaient comme des souris normales.", "Mais le responsable de l'étude, Sergiu Pasca, explique que faire la même chose sur un singe serait une ligne rouge.", "Alors à ton avis, jusqu'où a-t-on le droit d'aller ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 7", "titre": "Parler aux cachalots", "morceaux": ["Des scientifiques ont créé une IA qui transforme ta voix en langue de cachalot.", "Elle vient du projet CETI, l'un des plus grands efforts jamais faits pour parler à une autre espèce.", "Et s'ils ont choisi le cachalot, c'est parce que c'est l'animal qui a le plus gros cerveau de la planète.", "Les cachalots se parlent avec des rafales de clics, un peu comme du morse, et évidemment, personne n'a jamais compris ce qu'ils se racontent.", "Alors l'équipe a enregistré des milliers de leurs conversations et les a fait analyser par une IA.", "Et elle a découvert quelque chose que personne n'attendait : leurs clics fonctionnent un peu comme un alphabet.", "Ils jouent sur la vitesse et le rythme comme nous combinons des lettres, ce qui leur donne presque dix fois plus de possibilités qu'on ne le pensait.", "Et aujourd'hui, l'IA sait déjà transformer ta voix en clics qui ressemblent à ceux d'un vrai cachalot.", "Le problème, c'est que personne ne sait encore ce que ces clics veulent dire.", "L'équipe veut donc les faire écouter à des cachalots, au large de la Dominique, observer leurs réactions, et construire petit à petit un dictionnaire.", "Et le jour où une baleine nous répondra, ce sera la première fois qu'on parle à une autre espèce dans sa langue.", "Si tu pouvais dire une seule chose à une baleine, ce serait quoi ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 8", "titre": "Des cookies en bouteilles plastique", "morceaux": ["Des scientifiques ont trouvé comment transformer des bouteilles en plastique en cookies.", "Et ce sont de vrais cookies, qui sentent la vanille, avec des protéines et des vitamines.", "Le plus fou, c'est que la NASA finance le projet, pour que les astronautes puissent transformer leurs déchets en nourriture pendant le voyage vers Mars.", "Mais comment est-ce possible ?", "En fait, le plastique et la nourriture contiennent tous les deux du carbone.", "On commence donc par broyer les bouteilles et les traiter avec de l'eau brûlante sous très haute pression, ce qui donne une sorte de soupe de carbone.", "Ensuite, on donne cette soupe à une levure, une cousine de celle du pain, qui a été modifiée pour s'en nourrir à la place du sucre.", "En la mangeant, elle fabrique des protéines, des graisses, des vitamines et même le goût de vanille.", "Et il ne reste plus qu'à imprimer les cookies en 3D.", "Tu ne manges donc pas du plastique : tu manges ce que la levure en a fait.", "Il y a juste un détail : personne ne les a encore goûtés, parce qu'ils attendent une autorisation.", "Mais le premier cookie mangé sur Mars sera peut-être une ancienne bouteille.", "Tu le goûterais, ce cookie ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 9", "titre": "Les robots avec des muscles vivants", "morceaux": ["Des chercheurs de l'université de Zurich ont fait pousser de vrais muscles en laboratoire pour animer des petits robots.", "Ces robots peuvent sauter, nager, marcher et même attraper des objets, avec du muscle vivant à la place d'un moteur.", "Et si c'est une grande avancée, c'est parce qu'on essayait depuis des années, mais les muscles bougeaient à peine.", "Cette fois, au lieu de dessiner le squelette eux-mêmes, les chercheurs ont laissé un ordinateur tester des milliers de formes et garder celle qui pliait le plus.", "Ils l'ont ensuite imprimée en 3D, puis ils ont fait pousser dessus des cellules de muscle de souris.", "Et il n'y a aucun ordinateur à l'intérieur du robot : ce sont de petites impulsions électriques qui font contracter le muscle, exactement comme chez toi.", "Résultat, il bouge jusqu'à onze fois plus qu'avant, avec la même quantité de muscle.", "Et maintenant, ils veulent en construire de plus grands, avec des muscles et des os comme les nôtres.", "On avait déjà des ordinateurs faits avec des neurones, voilà maintenant les robots faits avec des muscles.", "Jusqu'où on doit aller avec des machines vivantes, d'après toi ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 10", "titre": "La mise à jour de Neuralink", "morceaux": ["Neuralink vient d'annoncer une mise à jour qui pourrait changer notre avenir.", "L'entreprise a entraîné une IA avec plus de 50 000 heures d'activité de vrais cerveaux humains.", "Pour comprendre pourquoi c'est important, il faut savoir que chaque patient a un décodeur, une sorte de traducteur qui transforme les signaux de son cerveau en mouvements du curseur sur l'écran.", "Le problème, c'est que ces signaux changent un peu chaque jour, donc le traducteur se dérègle, et il faut le régler à nouveau tous les matins.", "Pendant deux ans, les implants des patients ont donc enregistré leur activité, et l'IA a appris à partir de tout ça.", "Résultat, d'après Neuralink, la plupart sont passés de dix minutes de réglage par jour à dix minutes par semaine.", "Mais le plus fou, c'est que l'entreprise veut permettre à d'autres de créer des applications que tu contrôlerais avec ton cerveau.", "Autrement dit, l'activité de nos cerveaux sert maintenant à entraîner des IA.", "Et celui qui en récoltera le plus aura un pouvoir énorme.", "Tu te ferais poser cet implant ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 11", "titre": "Rajeunir des cellules", "morceaux": ["Grâce à une IA, des scientifiques arrivent à rajeunir des cellules humaines beaucoup mieux qu'avant.", "Concrètement, on prend la cellule d'une personne de 50 ans et on la remet à zéro.", "La recette existe depuis vingt ans, et elle a même valu le prix Nobel à un chercheur japonais, Shinya Yamanaka.", "Il a découvert qu'avec seulement quatre protéines, une cellule de peau oublie ce qu'elle était et redevient toute neuve, capable de devenir du muscle, du cœur ou du cerveau.", "Le problème, c'est que ça marchait très mal : à peine une cellule sur mille se transformait.", "Alors OpenAI, l'entreprise de ChatGPT, a créé une IA qui invente des protéines, et elle lui a demandé d'améliorer la recette.", "D'après eux, les nouvelles versions sont cinquante fois plus efficaces, et en une semaine, plus de trois cellules sur dix commençaient à rajeunir.", "Et ça commence à sortir des laboratoires, puisqu'aux États-Unis, une autre entreprise a injecté trois de ces protéines dans l'œil d'un premier patient, pour réparer son nerf optique.", "Si ça fonctionne, on pourra peut-être un jour rajeunir certaines parties du corps.", "Mais à quel prix ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 12", "titre": "Parler à une IA sans un son", "morceaux": ["Ce petit appareil te permet de parler à une IA sans faire le moindre son, et sans même bouger les lèvres.", "Il a été créé par des chercheurs de l'université de Zurich, il s'appelle InvisiSpeech, et il se place contre les dents du haut, comme un appareil dentaire.", "Toi, tu formes simplement les mots avec ta langue, à l'intérieur de ta bouche.", "L'appareil n'enregistre aucun son : il capte les minuscules vibrations produites par ces mouvements.", "Ensuite, il les envoie à ton téléphone, où une IA les traduit, exécute ta demande, et te répond dans l'oreille.", "Alors demain, la personne assise à côté de toi dans le métro sera peut-être en pleine conversation, et tu ne le remarqueras même pas.", "Est-ce que tu l'utiliserais, toi ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 13", "titre": "Une IA opère un cerveau", "morceaux": ["Une IA vient d'injecter un traitement dans le cerveau d'une souris vivante.", "Pour cette expérience, des chercheurs ont confié à Claude, une IA, les commandes d'un robot de chirurgie, avec une liste de 19 traitements possibles.", "Un vétérinaire a ouvert le crâne de la souris, puis c'est l'IA qui a choisi le traitement et l'endroit, et qui a piloté l'aiguille.", "Mais le premier modèle qu'ils ont essayé a refusé, parce qu'il estimait qu'il risquait de s'arrêter au milieu de l'opération.", "Ils en ont donc pris un autre, qui a accepté.", "Bien sûr, il y avait des protections : des humains validaient le plan, et un bouton d'urgence permettait de tout arrêter.", "Et pendant l'opération, il s'est passé quelque chose d'étonnant : l'IA a repéré une erreur dans ses calculs, mais elle a refusé de modifier son propre programme, parce qu'on le lui avait interdit.", "C'est une autre IA qui l'a corrigé.", "Aujourd'hui, la souris va bien, mais il faut encore attendre pour savoir si le traitement marche contre l'épilepsie.", "Et même si le patron de l'entreprise dit qu'il est bien trop tôt pour essayer sur des humains, une IA qui opère un cerveau, on y est.", "Tu laisserais une IA t'opérer ?", "Dis-le-moi en commentaire, et abonne-toi."]}];
+const $ = id => document.getElementById(id);
+const lire = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } };
+const garder = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "");
+const mots = s => s.split(/\s+/).map(norm).filter(Boolean);
+const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+// Chrome : on lui passe la piste du micro (sans ça, texte vide au test du 4/11 sur L'Émerveillement, et le micro redemandé à chaque relance).
+// Safari (iPhone) ouvre le micro lui-même.
+const SAFARI = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && !window.chrome && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+let piste = null;
+
+let v = Math.min(lire("em:v", 0), VIDEOS.length - 1), m = 0, fini = false;
+// Taille du texte : 100 % = le plus grand qui tient ; au-delà, la ligne « Ensuite » disparaît pour laisser la place.
+const TAILLES = [50, 60, 70, 80, 90, 100, 110];
+let t = TAILLES.indexOf(lire("em:taille", 100));
+if (t < 0) t = 5;
+let ecoute = false, rec = null, base = 0, veille = null, cible = [], vus = 0;
+
+VIDEOS.forEach((x, k) => { const o = document.createElement("option"); o.value = k; o.textContent = `Vidéo ${k + 1} · ${x.date} · ${x.titre}`; $("video").appendChild(o); });
+
+// Le morceau prend toute la place qu'il peut sans déborder.
+function ajuster() {
+  const el = $("morceau"), sc = $("scene");
+  let hi = 200, lo = 16;
+  while (hi - lo > 1) {
+    const t = (hi + lo) >> 1; el.style.fontSize = t + "px";
+    const place = sc.clientHeight - $("suite").offsetHeight - 24;
+    if (el.scrollHeight <= place && el.scrollWidth <= sc.clientWidth) lo = t; else hi = t;
+  }
+  const f = Math.min(TAILLES[t], 100) / 100;
+  el.style.fontSize = Math.max(16, Math.floor(lo * f)) + "px";
+}
+
+function poserTaille(k) {
+  t = Math.max(0, Math.min(TAILLES.length - 1, k));
+  document.body.classList.toggle("sans-suite", TAILLES[t] > 100);
+  $("taille").textContent = TAILLES[t] > 100 ? "max +" : TAILLES[t] + " %";
+  garder("em:taille", TAILLES[t]);
+  ajuster();
+}
+
+function afficher() {
+  const V = VIDEOS[v], el = $("morceau");
+  $("video").value = v;
+  el.innerHTML = "";
+  if (fini) {
+    el.innerHTML = `<span id="fin">Vidéo ${v + 1} finie.</span>`;
+    $("suite").innerHTML = v < VIDEOS.length - 1
+      ? `<b>ENSUITE</b>Vidéo ${v + 2} · ${VIDEOS[v + 1].titre} : dis « suivante » ou touche l'écran`
+      : "C'était la dernière. Bravo frérot.";
+    cible = []; $("compte").textContent = ""; ajuster(); return;
+  }
+  const txt = V.morceaux[m];
+  cible = [];
+  txt.split(" ").forEach(w => { const s = document.createElement("span"); s.textContent = w + " "; el.appendChild(s); if (norm(w)) cible.push({ n: norm(w), el: s }); });
+  vus = 0;
+  const apres = V.morceaux[m + 1];
+  $("suite").innerHTML = apres ? `<b>ENSUITE</b>${apres.split(" ").slice(0, 8).join(" ")}…` : "<b>FIN</b>c'est la dernière phrase de la vidéo";
+  $("compte").textContent = `${m + 1} / ${V.morceaux.length}`;
+  garder("em:v", v);
+  ajuster();
+}
+
+function avancer(sens) {
+  const V = VIDEOS[v];
+  if (fini) {
+    if (sens > 0 && v < VIDEOS.length - 1) { v++; m = 0; fini = false; }
+    else if (sens < 0) { fini = false; m = V.morceaux.length - 1; }
+  } else if (sens > 0) { if (m < V.morceaux.length - 1) m++; else fini = true; }
+  else if (m > 0) m--;
+  else if (v > 0) { v--; m = VIDEOS[v].morceaux.length - 1; }
+  afficher();
+}
+
+function proches(a, b) {
+  if (a === b) return true;
+  return a.length >= 4 && b.length >= 4 && (a.startsWith(b.slice(0, 4)) || b.startsWith(a.slice(0, 4)));
+}
+
+// Ce qui a été entendu depuis le début du morceau : on avance quand presque tout le morceau est dit, fin comprise.
+function entendu(texte, final) {
+  $("etat").className = ""; $("etat").textContent = "J'entends : " + texte.trim().split(/\s+/).slice(-10).join(" ");
+  const tout = mots(texte), h = tout.slice(Math.min(consommes, tout.length));
+  dernierCompte = tout.length;
+  if (fini) { if (h.some(w => /^suivant/.test(w))) avancer(1); return; }
+  let k = 0;
+  for (const w of h) if (k < cible.length && (proches(w, cible[k].n) || (k + 1 < cible.length && proches(w, cible[k + 1].n) && ++k))) k++;
+  vus = Math.max(vus, k);
+  cible.forEach((c, j) => c.el.classList.toggle("dit", j < vus));
+  const part = vus / Math.max(1, cible.length);
+  const finDite = h.slice(-3).some(w => proches(w, cible[cible.length - 1].n));
+  if ((part >= 0.7 && finDite) || part >= 0.9 || (final && part >= 0.5)) suivantApresDit();
+}
+
+let attente = null;
+function suivantApresDit() {
+  if (attente) return;
+  consommes = dernierCompte;  // les mots déjà entendus appartiennent au morceau qu'on quitte
+  attente = setTimeout(() => { attente = null; avancer(1); }, 350);
+}
+
+// Safari (iPhone) peut tout mettre dans un seul résultat qui grandit : on compte les mots consommés plutôt que les résultats.
+let consommes = 0, dernierCompte = 0;
+function demarrerReco() {
+  const r = rec = new Reco();
+  r.lang = "fr-FR"; r.continuous = true; r.interimResults = true; base = 0; consommes = 0;
+  r.onresult = e => {
+    if (r !== rec) return;
+    let t = "", final = false;
+    for (let j = base; j < e.results.length; j++) { t += " " + e.results[j][0].transcript; final = e.results[j].isFinal; }
+    // Une phrase finie qui ne correspond à rien : on l'oublie, pour ne pas mélanger deux morceaux.
+    entendu(t, final);
+    if (final) { base = e.results.length; consommes = 0; }
+  };
+  r.onerror = e => {
+    if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) { arreter(); sansMicro(); }
+    else if (e.error === "network") { $("etat").className = "alerte"; $("etat").textContent = "Pas d'Internet : la reconnaissance de la voix en a besoin"; }
+  };
+  r.onend = () => { if (ecoute && r === rec) setTimeout(() => { if (ecoute && r === rec) demarrerReco(); }, 150); };
+  try { if (piste) r.start(piste); else r.start(); } catch (_) { try { r.start(); } catch (_) { arreter(); sansMicro(); } }
+}
+
+function sansMicro() {
+  $("etat").className = "alerte";
+  $("etat").textContent = "Le micro n'est pas disponible ici : touche l'écran pour passer à la phrase suivante (à gauche pour revenir).";
+}
+
+async function garderEveille() { try { if (navigator.wakeLock) veille = await navigator.wakeLock.request("screen"); } catch (_) { veille = null; } }
+
+function arreter() {
+  if (piste) { piste.stop(); piste = null; }
+  ecoute = false; const r = rec; rec = null; if (r) try { r.stop(); } catch (_) {}
+  document.body.classList.remove("joue"); ajuster();
+  $("go").textContent = "Écouter ma voix"; $("go").classList.remove("actif");
+}
+
+async function basculer() {
+  if (ecoute) { arreter(); $("etat").textContent = ""; return; }
+  if (!Reco) { sansMicro(); return; }
+  ecoute = true; document.body.classList.add("joue"); ajuster();
+  $("go").textContent = "Micro actif · arrêter"; $("go").classList.add("actif");
+  $("etat").className = ""; $("etat").textContent = "J'écoute : lis la phrase à voix haute";
+  garderEveille();
+  if (!SAFARI && navigator.mediaDevices) {
+    try { const f = await navigator.mediaDevices.getUserMedia({ audio: true }); if (!ecoute) { f.getTracks().forEach(t => t.stop()); return; } piste = f.getAudioTracks()[0]; }
+    catch (_) { arreter(); sansMicro(); return; }
+  }
+  demarrerReco();
+}
+
+$("go").addEventListener("click", basculer);
+$("stop").addEventListener("click", e => { e.stopPropagation(); basculer(); });
+$("petit").addEventListener("click", () => poserTaille(t - 1));
+$("grand").addEventListener("click", () => poserTaille(t + 1));
+$("prec").addEventListener("click", () => avancer(-1));
+$("suiv").addEventListener("click", () => avancer(1));
+$("video").addEventListener("change", e => { v = +e.target.value; m = 0; fini = false; afficher(); e.target.blur(); });
+// Toucher l'écran : à droite la suite, sur le tiers gauche le retour.
+$("scene").addEventListener("click", e => avancer(e.clientX < window.innerWidth / 3 ? -1 : 1));
+document.addEventListener("keydown", e => {
+  if (e.target.matches("select")) return;
+  if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); avancer(1); }
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") avancer(-1);
+  else if (e.key.toLowerCase() === "m") basculer();
+  else if (e.key === "+" || e.key === "=") poserTaille(t + 1);
+  else if (e.key === "-") poserTaille(t - 1);
+});
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && ecoute) garderEveille(); });
+window.addEventListener("resize", ajuster);
+if (document.fonts) document.fonts.ready.then(ajuster);
+if (!Reco) $("go").hidden = true;
+afficher();
+poserTaille(t);
+</script>
+</body></html>
