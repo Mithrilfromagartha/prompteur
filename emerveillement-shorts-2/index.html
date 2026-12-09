@@ -1,0 +1,234 @@
+<!doctype html><html lang="fr"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Prompteur"><meta name="theme-color" content="#04121c"></head><body><title>Prompteur Émerveillement</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+  /* Un iPhone posé en paysage devant Charles : un morceau de phrase à la fois, le plus gros possible, la suite en petit dessous. */
+  :root {
+    --fond:#04121c; --panneau:#0b2433; --filet:#1d4255; --texte:#f4f7f8; --discret:#8fb0bd;
+    --dit:#4f6f7c; --accent:#78e6dc; --alerte:#ffb15c;
+    --lecture:"Atkinson Hyperlegible","Segoe UI",Arial,sans-serif;
+    color-scheme:dark;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; overflow:hidden; background:var(--fond); color:var(--texte); font-family:var(--lecture); -webkit-text-size-adjust:100%; }
+  #app { height:100%; display:flex; flex-direction:column; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+  #haut { display:flex; align-items:center; gap:8px; padding-block:6px; font-size:15px; flex-wrap:wrap; }
+  #haut select { flex:1 1 12em; min-width:0; }
+  select, button { min-height:40px; padding:0 12px; border:1px solid var(--filet); border-radius:8px; background:var(--panneau); color:var(--texte); font:inherit; cursor:pointer; }
+  button:focus-visible, select:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  #go { background:var(--accent); border-color:var(--accent); color:var(--fond); font-weight:700; }
+  #go.actif { background:var(--panneau); border-color:var(--accent); color:var(--accent); }
+  #compte { color:var(--discret); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #etat { flex-basis:100%; color:var(--discret); font-size:13px; min-height:1.2em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #etat.alerte { color:var(--alerte); }
+  #scene { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:center; gap:.6em; cursor:pointer; user-select:none; -webkit-user-select:none; padding-block:4px 10px; }
+  #morceau { font-weight:700; line-height:1.18; text-wrap:balance; overflow-wrap:break-word; }
+  #morceau .dit { color:var(--dit); }
+  #suite { color:var(--discret); font-size:clamp(14px, 3.2vh, 22px); line-height:1.3; }
+  #suite b { color:var(--accent); font-weight:700; letter-spacing:.05em; font-size:.8em; margin-right:.5em; }
+  #fin { font-weight:700; color:var(--accent); }
+  /* Micro actif : la barre disparaît pour laisser toute la place au texte ; un petit bouton reste pour arrêter. */
+  body.joue #haut { display:none; }
+  #stop { position:fixed; top:calc(6px + env(safe-area-inset-top, 0px)); right:max(10px, env(safe-area-inset-right, 0px)); min-height:34px; padding:0 10px; opacity:.45; font-size:14px; z-index:2; }
+  body:not(.joue) #stop { display:none; }
+  body.sans-suite #suite { display:none; }
+  #taille { min-width:3.2em; text-align:center; color:var(--discret); font-variant-numeric:tabular-nums; }
+  @media (prefers-reduced-motion:no-preference) { #morceau { transition:opacity .15s; } }
+</style>
+
+<div id="app">
+  <header id="haut">
+    <select id="video" aria-label="Vidéo à tourner"></select>
+    <button id="go" type="button">Écouter ma voix</button>
+    <button id="prec" type="button" aria-label="Phrase précédente">‹</button>
+    <button id="suiv" type="button" aria-label="Phrase suivante">›</button>
+    <span id="compte"></span>
+    <button id="petit" type="button" aria-label="Texte plus petit">A−</button>
+    <span id="taille"></span>
+    <button id="grand" type="button" aria-label="Texte plus grand">A+</button>
+    <div id="etat"></div>
+  </header>
+  <button id="stop" type="button">■ Arrêter</button>
+  <main id="scene" aria-live="polite">
+    <div id="morceau"></div>
+    <div id="suite"></div>
+  </main>
+</div>
+
+<script>
+const VIDEOS = [{"date": "n° 1", "titre": "Toutes les aurores d'un seul coup (21/12)", "morceaux": ["Regarde bien, parce que tu es en train de voir toutes les aurores boréales du pôle Nord en même temps.", "Cet anneau lumineux, tout en haut de la Terre, ce sont les aurores.", "Pas un petit bout : l'anneau en entier.", "Ces images viennent de la mission SMILE, que l'Europe et la Chine ont lancée ensemble, et qui les a publiées fin septembre.", "Pour y arriver, le satellite regarde la Terre en ultraviolet, une lumière que nos yeux ne voient pas.", "Et du coup, il y a un truc fou.", "Il voit ces aurores en plein jour.", "Là-haut, au moment des images, c'est l'été, le soleil ne se couche pas, donc si tu étais en dessous, tu ne verrais rien.", "Sauf que le satellite, lui, les voit très bien.", "Et ce n'est pas que pour faire joli, parce que les aurores, ce sont des particules venues du Soleil qui percutent notre atmosphère.", "Donc en les filmant en entier, on comprend mieux ce que le Soleil nous envoie.", "Et toi, tu as déjà vu une aurore boréale ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 2", "titre": "Un océan extraterrestre en laboratoire (22/12)", "morceaux": ["Des scientifiques ont recréé l'océan d'une lune de Saturne dans leur laboratoire, et quelque chose s'est mis à vivre dedans.", "Cette lune s'appelle Encelade, et vue de dehors, c'est une boule de glace, où il fait environ moins deux cents degrés.", "Sauf que sous la glace, il y a un immense océan d'eau liquide, qui crache des geysers dans l'espace.", "Alors la sonde Cassini est passée à travers, et elle y a trouvé du méthane.", "Or sur Terre, le méthane, ce sont très souvent des êtres vivants qui le fabriquent.", "Du coup, une équipe, avec Helmbrecht, a reproduit l'eau de cet océan, et elle y a mis un microbe de chez nous, qui vit au fond de la mer, près du Japon.", "Le résultat a été publié en 2026 dans Science Advances.", "Et ce microbe a grandi, et il s'est mis à fabriquer du méthane.", "Attention, ça ne prouve pas qu'il y a de la vie là-bas.", "Mais ça montre qu'un être vivant pourrait y survivre.", "Alors à ton avis, il y a quelqu'un sous la glace ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 3", "titre": "Les yeux du renne (23/12)", "morceaux": ["Il y a un animal dont les yeux changent de couleur entre l'été et l'hiver, et c'est le renne.", "L'été, quand tu l'éclaires la nuit, le fond de son œil brille d'une couleur dorée.", "Mais l'hiver, le même œil brille en bleu profond.", "En fait, derrière sa rétine, le renne a une sorte de miroir, qui renvoie la lumière pour qu'il voie mieux dans le noir.", "Le chat a ça aussi.", "Sauf que chez le renne, ce miroir change avec les saisons.", "Parce que là où il vit, tout au nord, il fait jour presque tout le temps l'été, et presque jamais l'hiver.", "Des chercheurs, avec Karl-Arne Stokkan, ont comparé les yeux des deux saisons.", "D'après eux, l'hiver, la pupille reste grande ouverte pendant des mois, la pression monte dans l'œil, et les petites fibres du miroir se resserrent.", "Du coup, il renvoie du bleu.", "En gros, le renne passe en vision de nuit pour tout l'hiver.", "Et toi, si tu pouvais avoir le super pouvoir d'un animal, tu prendrais lequel ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 4", "titre": "Le Père Noël et le champignon (24/12)", "morceaux": ["Et si le Père Noël venait d'un champignon hallucinogène ?", "Tu vois l'amanite tue-mouche, le champignon rouge à points blancs, celui des contes.", "Rouge et blanc, comme le costume.", "Alors d'après certains auteurs, comme Carl Ruck, tout viendrait des chamanes de Sibérie.", "Ils auraient mangé ce champignon, et pendant leurs visions, ils auraient eu l'impression de voler.", "Et ça devient troublant, parce qu'on rapporte que les rennes en raffolent.", "Donc des rennes qui planent, un homme en rouge et blanc, et des cadeaux au pied d'un sapin, là où pousse l'amanite.", "Sauf que les historiens ne sont pas d'accord.", "Ronald Hutton, par exemple, répond que ces chamanes ne voyageaient pas en traîneau, et qu'ils prenaient très rarement ce champignon.", "Et le Père Noël aux rennes volants vient surtout d'un poème américain de 1822.", "Donc c'est une théorie, pas une preuve.", "Mais avoue qu'elle est belle.", "Et surtout, on ne le mange pas, il est toxique.", "Alors toi, tu y crois ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 5", "titre": "Le cadeau de la NASA (25/12)", "morceaux": ["Le télescope Roman de la NASA vient de nous offrir ses premières photos, et elles sont complètement folles.", "Sa spécialité, c'est de photographier d'énormes morceaux de ciel d'un seul coup, avec une netteté incroyable.", "Là, tu regardes la nébuleuse de la Carène, une image d'un milliard de pixels.", "Là, c'est le centre de notre galaxie, la Voie lactée, avec trois cents millions d'étoiles sur une seule image.", "Là, la nébuleuse d'Orion, qui prend la place de plus de quatre lunes dans le ciel.", "Et là, le cœur d'une petite galaxie voisine, avec entre dix et quinze millions d'étoiles.", "Et il y a encore plus fort, parce que Roman sait cacher la lumière d'une étoile, comme quand tu mets ta main devant le soleil.", "Du coup, il peut chercher les planètes qui tournent autour.", "Au total, la NASA a publié sept images, dévoilées début décembre.", "Et toi, tu crois qu'on est tout seuls là-dedans ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 6", "titre": "La DMT il y a 4 000 ans (26/12)", "morceaux": ["Il y a quatre mille ans, des humains fumaient peut-être déjà la DMT, dans des pipes taillées dans des os de puma.", "Ça se passe en Argentine, dans les Andes, à plus de trois mille mètres, dans une grotte qui s'appelle Inca Cueva.", "Là, des archéologues ont trouvé des pipes en os.", "Et dans les années 1980, l'archéologue Fernández Distel a fait analyser ce qu'il restait dedans : on y a trouvé des alcaloïdes de la famille de la DMT.", "Alors attention, c'est une vieille analyse, qui n'a pas été refaite avec les outils d'aujourd'hui, donc il faut rester prudent.", "Mais dans cette région, il pousse un arbre dont les graines donnent des visions, et des chamanes s'en servent encore aujourd'hui.", "Du coup, ça voudrait dire que des gens explorent leur conscience avec des plantes depuis bien plus longtemps qu'on ne le croit.", "On pense qu'on vient de découvrir les psychédéliques, alors qu'on les avait peut-être juste oubliés.", "Et à ton avis, qu'est-ce qu'ils allaient chercher là-dedans ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 7", "titre": "550 doses d'un coup (27/12)", "morceaux": ["Une femme a pris cinq cent cinquante doses de LSD d'un coup, parce qu'elle pensait que c'était de la cocaïne.", "Elle avait quarante-six ans, et depuis des années, elle vivait avec des douleurs terribles, qu'elle calmait avec de la morphine.", "Ce jour-là, elle sniffe une ligne de poudre.", "Sauf que c'était du LSD pur, cinquante-cinq milligrammes.", "Pendant douze heures, c'est très violent : elle a des absences, elle vomit sans arrêt.", "Et puis quand elle revient à elle, la douleur a disparu.", "Elle arrête la morphine pendant cinq jours.", "Ensuite la douleur revient, mais moins forte.", "Alors elle reprend moins de morphine, avec de toutes petites doses de LSD, et au bout de plus de deux ans, elle arrête complètement la morphine.", "Son histoire a été publiée en 2020 par deux chercheurs, Mark Haden et Birgitta Woods.", "Attention, c'est une seule personne, un accident, et surtout pas quelque chose à essayer.", "Mais ça donne aux scientifiques une piste.", "Et toi, tu penses qu'on devrait étudier ça ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 8", "titre": "Les fourmis se vaccinent (28/12)", "morceaux": ["Les fourmis ont inventé le vaccin bien avant nous.", "Des chercheurs, avec Matthias Konrad, ont infecté des fourmis avec un champignon qui traverse leur carapace et les tue de l'intérieur.", "Normalement, dans une fourmilière où tout le monde est collé, ça devrait être un carnage.", "Sauf que les autres fourmis ne fuient pas la malade.", "Au contraire, elles viennent la nettoyer, et elles lèchent les spores du champignon pour les enlever.", "Et en faisant ça, elles en attrapent une toute petite dose.", "Pas assez pour les tuer, mais assez pour réveiller leurs défenses.", "Du coup, leur système immunitaire se prépare, et elles résistent mieux à ce champignon ensuite.", "C'est l'idée d'un vaccin, ou plutôt de la vieille méthode qu'on utilisait contre la variole, avant les vrais vaccins.", "Et personne ne leur a appris.", "C'est quoi, pour toi, l'animal le plus intelligent qu'on sous-estime ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 9", "titre": "Vivre avec la moitié du cerveau (29/12)", "morceaux": ["On peut t'enlever la moitié du cerveau, et tu peux continuer à marcher, à parler et à vivre ta vie.", "Ça s'appelle une hémisphérectomie, et on le fait quand une épilepsie est tellement grave que rien d'autre ne marche.", "On enlève la moitié malade, ou aujourd'hui, le plus souvent, on la débranche du reste.", "Et ce qui se passe ensuite est fou, parce que la moitié qui reste se réorganise, et elle reprend une partie du travail de l'autre.", "En 2019, une équipe, avec Dorit Kliemann, a passé au scanner six adultes opérés quand ils étaient enfants, et qui vont très bien.", "Dans leur cerveau, les réseaux se parlaient encore plus entre eux que chez les autres.", "Alors tout ne revient pas : certains gardent du mal avec une main, ou une partie de la vue en moins.", "Et ça marche beaucoup mieux quand on est jeune.", "Mais quand même, la moitié.", "Alors à ton avis, où est-ce que tu es, toi, dans ton cerveau ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 10", "titre": "Un robot avec de la peau vivante (30/12)", "morceaux": ["Au Japon, des chercheurs ont mis de la peau humaine vivante sur un robot, et ils l'ont fait sourire.", "Ça se passe à l'université de Tokyo, dans le laboratoire du professeur Shoji Takeuchi.", "La peau, ils l'ont fait pousser à partir de cellules humaines.", "Le problème, c'est qu'une peau posée sur une machine glisse, ou se déchire dès que ça bouge.", "Alors ils ont copié notre corps.", "Chez nous, la peau est accrochée par des petits ligaments.", "Donc ils ont percé plein de petits trous en forme de V dans le robot, la peau est venue pousser dedans, et elle est restée accrochée.", "Et ensuite, ils ont tiré dessus, et elle a souri.", "Attention, la peau est encore très fine, et le robot ne sent rien.", "Mais l'avantage d'une peau vivante, c'est qu'un jour, elle pourrait se réparer toute seule.", "Oui, comme dans Terminator.", "Et toi, un robot avec une vraie peau, ça t'attire ou ça te fait flipper ?", "Dis-le-moi en commentaire, et abonne-toi."]}, {"date": "n° 11", "titre": "Pourquoi les années filent (31/12)", "morceaux": ["Tu as l'impression que cette année est passée à toute vitesse ?", "Il y a peut-être une raison, et même un moyen de ralentir le temps.", "Souviens-toi d'un été quand tu avais huit ans : il durait une éternité.", "Alors une des explications les plus connues, c'est que ton cerveau mesure le temps avec les souvenirs.", "Quand tu es enfant, tout est nouveau, donc chaque journée laisse plein de traces, et le temps paraît immense.", "Adulte, c'est le même trajet et la même journée, donc ton cerveau n'enregistre presque rien, et des mois entiers se résument à trois images.", "Ce n'est pas prouvé.", "Marc Wittmann, un des chercheurs qui ont étudié ça, a interrogé près de cinq cents personnes de 14 à 94 ans : l'âge joue, mais l'effet reste modeste.", "Mais le remède ne coûte rien : change de chemin, va dans un endroit que tu ne connais pas, apprends un truc.", "Parce qu'une année remplie de premières fois, tu t'en souviens.", "C'est quoi, la chose que tu veux faire pour la première fois l'année prochaine ?", "Dis-le-moi en commentaire, et abonne-toi. ---"]}];
+const $ = id => document.getElementById(id);
+const lire = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } };
+const garder = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "");
+const mots = s => s.split(/\s+/).map(norm).filter(Boolean);
+const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+// Chrome : on lui passe la piste du micro (sans ça, texte vide au test du 4/11 sur L'Émerveillement, et le micro redemandé à chaque relance).
+// Safari (iPhone) ouvre le micro lui-même.
+const SAFARI = /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && !window.chrome && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
+let piste = null;
+
+let v = Math.min(lire("em:v", 0), VIDEOS.length - 1), m = 0, fini = false;
+// Taille du texte : 100 % = le plus grand qui tient ; au-delà, la ligne « Ensuite » disparaît pour laisser la place.
+const TAILLES = [50, 60, 70, 80, 90, 100, 110];
+let t = TAILLES.indexOf(lire("em:taille", 100));
+if (t < 0) t = 5;
+let ecoute = false, rec = null, base = 0, veille = null, cible = [], vus = 0;
+
+VIDEOS.forEach((x, k) => { const o = document.createElement("option"); o.value = k; o.textContent = `Vidéo ${k + 1} · ${x.date} · ${x.titre}`; $("video").appendChild(o); });
+
+// Le morceau prend toute la place qu'il peut sans déborder.
+function ajuster() {
+  const el = $("morceau"), sc = $("scene");
+  let hi = 200, lo = 16;
+  while (hi - lo > 1) {
+    const t = (hi + lo) >> 1; el.style.fontSize = t + "px";
+    const place = sc.clientHeight - $("suite").offsetHeight - 24;
+    if (el.scrollHeight <= place && el.scrollWidth <= sc.clientWidth) lo = t; else hi = t;
+  }
+  const f = Math.min(TAILLES[t], 100) / 100;
+  el.style.fontSize = Math.max(16, Math.floor(lo * f)) + "px";
+}
+
+function poserTaille(k) {
+  t = Math.max(0, Math.min(TAILLES.length - 1, k));
+  document.body.classList.toggle("sans-suite", TAILLES[t] > 100);
+  $("taille").textContent = TAILLES[t] > 100 ? "max +" : TAILLES[t] + " %";
+  garder("em:taille", TAILLES[t]);
+  ajuster();
+}
+
+function afficher() {
+  const V = VIDEOS[v], el = $("morceau");
+  $("video").value = v;
+  el.innerHTML = "";
+  if (fini) {
+    el.innerHTML = `<span id="fin">Vidéo ${v + 1} finie.</span>`;
+    $("suite").innerHTML = v < VIDEOS.length - 1
+      ? `<b>ENSUITE</b>Vidéo ${v + 2} · ${VIDEOS[v + 1].titre} : dis « suivante » ou touche l'écran`
+      : "C'était la dernière. Bravo frérot.";
+    cible = []; $("compte").textContent = ""; ajuster(); return;
+  }
+  const txt = V.morceaux[m];
+  cible = [];
+  txt.split(" ").forEach(w => { const s = document.createElement("span"); s.textContent = w + " "; el.appendChild(s); if (norm(w)) cible.push({ n: norm(w), el: s }); });
+  vus = 0;
+  const apres = V.morceaux[m + 1];
+  $("suite").innerHTML = apres ? `<b>ENSUITE</b>${apres.split(" ").slice(0, 8).join(" ")}…` : "<b>FIN</b>c'est la dernière phrase de la vidéo";
+  $("compte").textContent = `${m + 1} / ${V.morceaux.length}`;
+  garder("em:v", v);
+  ajuster();
+}
+
+function avancer(sens) {
+  const V = VIDEOS[v];
+  if (fini) {
+    if (sens > 0 && v < VIDEOS.length - 1) { v++; m = 0; fini = false; }
+    else if (sens < 0) { fini = false; m = V.morceaux.length - 1; }
+  } else if (sens > 0) { if (m < V.morceaux.length - 1) m++; else fini = true; }
+  else if (m > 0) m--;
+  else if (v > 0) { v--; m = VIDEOS[v].morceaux.length - 1; }
+  afficher();
+}
+
+function proches(a, b) {
+  if (a === b) return true;
+  return a.length >= 4 && b.length >= 4 && (a.startsWith(b.slice(0, 4)) || b.startsWith(a.slice(0, 4)));
+}
+
+// Ce qui a été entendu depuis le début du morceau : on avance quand presque tout le morceau est dit, fin comprise.
+function entendu(texte, final) {
+  $("etat").className = ""; $("etat").textContent = "J'entends : " + texte.trim().split(/\s+/).slice(-10).join(" ");
+  const tout = mots(texte), h = tout.slice(Math.min(consommes, tout.length));
+  dernierCompte = tout.length;
+  if (fini) { if (h.some(w => /^suivant/.test(w))) avancer(1); return; }
+  let k = 0;
+  for (const w of h) if (k < cible.length && (proches(w, cible[k].n) || (k + 1 < cible.length && proches(w, cible[k + 1].n) && ++k))) k++;
+  vus = Math.max(vus, k);
+  cible.forEach((c, j) => c.el.classList.toggle("dit", j < vus));
+  const part = vus / Math.max(1, cible.length);
+  const finDite = h.slice(-3).some(w => proches(w, cible[cible.length - 1].n));
+  if ((part >= 0.7 && finDite) || part >= 0.9 || (final && part >= 0.5)) suivantApresDit();
+}
+
+let attente = null;
+function suivantApresDit() {
+  if (attente) return;
+  consommes = dernierCompte;  // les mots déjà entendus appartiennent au morceau qu'on quitte
+  attente = setTimeout(() => { attente = null; avancer(1); }, 350);
+}
+
+// Safari (iPhone) peut tout mettre dans un seul résultat qui grandit : on compte les mots consommés plutôt que les résultats.
+let consommes = 0, dernierCompte = 0;
+function demarrerReco() {
+  const r = rec = new Reco();
+  r.lang = "fr-FR"; r.continuous = true; r.interimResults = true; base = 0; consommes = 0;
+  r.onresult = e => {
+    if (r !== rec) return;
+    let t = "", final = false;
+    for (let j = base; j < e.results.length; j++) { t += " " + e.results[j][0].transcript; final = e.results[j].isFinal; }
+    // Une phrase finie qui ne correspond à rien : on l'oublie, pour ne pas mélanger deux morceaux.
+    entendu(t, final);
+    if (final) { base = e.results.length; consommes = 0; }
+  };
+  r.onerror = e => {
+    if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) { arreter(); sansMicro(); }
+    else if (e.error === "network") { $("etat").className = "alerte"; $("etat").textContent = "Pas d'Internet : la reconnaissance de la voix en a besoin"; }
+  };
+  r.onend = () => { if (ecoute && r === rec) setTimeout(() => { if (ecoute && r === rec) demarrerReco(); }, 150); };
+  try { if (piste) r.start(piste); else r.start(); } catch (_) { try { r.start(); } catch (_) { arreter(); sansMicro(); } }
+}
+
+function sansMicro() {
+  $("etat").className = "alerte";
+  $("etat").textContent = "Le micro n'est pas disponible ici : touche l'écran pour passer à la phrase suivante (à gauche pour revenir).";
+}
+
+async function garderEveille() { try { if (navigator.wakeLock) veille = await navigator.wakeLock.request("screen"); } catch (_) { veille = null; } }
+
+function arreter() {
+  if (piste) { piste.stop(); piste = null; }
+  ecoute = false; const r = rec; rec = null; if (r) try { r.stop(); } catch (_) {}
+  document.body.classList.remove("joue"); ajuster();
+  $("go").textContent = "Écouter ma voix"; $("go").classList.remove("actif");
+}
+
+async function basculer() {
+  if (ecoute) { arreter(); $("etat").textContent = ""; return; }
+  if (!Reco) { sansMicro(); return; }
+  ecoute = true; document.body.classList.add("joue"); ajuster();
+  $("go").textContent = "Micro actif · arrêter"; $("go").classList.add("actif");
+  $("etat").className = ""; $("etat").textContent = "J'écoute : lis la phrase à voix haute";
+  garderEveille();
+  if (!SAFARI && navigator.mediaDevices) {
+    try { const f = await navigator.mediaDevices.getUserMedia({ audio: true }); if (!ecoute) { f.getTracks().forEach(t => t.stop()); return; } piste = f.getAudioTracks()[0]; }
+    catch (_) { arreter(); sansMicro(); return; }
+  }
+  demarrerReco();
+}
+
+$("go").addEventListener("click", basculer);
+$("stop").addEventListener("click", e => { e.stopPropagation(); basculer(); });
+$("petit").addEventListener("click", () => poserTaille(t - 1));
+$("grand").addEventListener("click", () => poserTaille(t + 1));
+$("prec").addEventListener("click", () => avancer(-1));
+$("suiv").addEventListener("click", () => avancer(1));
+$("video").addEventListener("change", e => { v = +e.target.value; m = 0; fini = false; afficher(); e.target.blur(); });
+// Toucher l'écran : à droite la suite, sur le tiers gauche le retour.
+$("scene").addEventListener("click", e => avancer(e.clientX < window.innerWidth / 3 ? -1 : 1));
+document.addEventListener("keydown", e => {
+  if (e.target.matches("select")) return;
+  if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); avancer(1); }
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") avancer(-1);
+  else if (e.key.toLowerCase() === "m") basculer();
+  else if (e.key === "+" || e.key === "=") poserTaille(t + 1);
+  else if (e.key === "-") poserTaille(t - 1);
+});
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && ecoute) garderEveille(); });
+window.addEventListener("resize", ajuster);
+if (document.fonts) document.fonts.ready.then(ajuster);
+if (!Reco) $("go").hidden = true;
+afficher();
+poserTaille(t);
+</script>
+</body></html>
