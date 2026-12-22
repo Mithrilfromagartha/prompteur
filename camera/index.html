@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Prompteur caméra</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,sans-serif;overflow:hidden}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}
+#zone{position:fixed;top:env(safe-area-inset-top);left:0;right:0;height:42%;overflow-y:auto;background:rgba(0,0,0,.38);-webkit-overflow-scrolling:touch}
+#texte{padding:12px 18px 40vh;white-space:pre-wrap;text-align:center;font-weight:600;line-height:1.35;text-shadow:0 0 6px #000}
+#barre{position:fixed;left:0;right:0;bottom:0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(0,0,0,.55);display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center}
+button,a.b{font:inherit;font-size:15px;border:0;border-radius:22px;padding:10px 16px;background:#333;color:#fff;text-decoration:none}
+#rec{background:#d92d20;font-weight:700}
+label{font-size:12px;display:flex;align-items:center;gap:4px}input[type=range]{width:90px}
+#saisie{position:fixed;inset:0;background:#111;padding:calc(env(safe-area-inset-top) + 14px) 14px 14px;display:flex;flex-direction:column;gap:10px;z-index:2}
+select{font:inherit;font-size:17px;padding:10px;border-radius:10px;background:#222;color:#fff;border:1px solid #444}
+textarea{flex:1;font:inherit;font-size:17px;border-radius:10px;padding:10px;background:#222;color:#fff;border:1px solid #444}
+#info{position:fixed;left:0;right:0;top:44%;text-align:center;font-size:14px;padding:0 12px;text-shadow:0 0 6px #000}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<video id="vue" playsinline muted autoplay></video>
+<div id="zone"><div id="texte"></div></div>
+<div id="info"></div>
+<div id="barre">
+  <button id="editer">Texte</button>
+  <button id="rec">● Filmer</button>
+  <button id="defiler">▶ Défiler</button>
+  <button id="haut">↑ Début</button>
+  <a class="b" id="garder" hidden>Enregistrer la vidéo</a>
+  <label>Vitesse<input type="range" id="vitesse" min="10" max="120" value="40"></label>
+  <label>Taille<input type="range" id="taille" min="18" max="48" value="28"></label>
+</div>
+<div id="saisie">
+  <b>Choisis un texte, ou colle le tien</b>
+  <select id="choix"><option value="">Mon texte collé</option></select>
+  <textarea id="champ" placeholder="Ton texte ici"></textarea>
+  <button id="pret">Ouvrir la caméra</button>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let flux,enreg,morceaux=[],roule=false,avant=0,pos=0,verrou;
+
+const lire=(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}};
+const noter=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+$('champ').value=lire('texte','');
+for(const id of ['vitesse','taille']){$(id).value=lire(id,$(id).value);$(id).oninput=()=>{noter(id,$(id).value);appliquer()}}
+function appliquer(){$('texte').style.fontSize=$('taille').value+'px'}
+appliquer();
+
+async function camera(){
+  if(flux&&flux.getTracks().every(t=>t.readyState==='live'))return true;
+  try{
+    flux=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},
+      video:{facingMode:'user',width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}});
+    $('vue').srcObject=flux;
+    const r=flux.getVideoTracks()[0].getSettings();
+    $('info').textContent='Caméra : '+r.width+' × '+r.height;
+    setTimeout(()=>$('info').textContent='',4000);
+    return true;
+  }catch(e){$('info').textContent='Caméra refusée ou indisponible ('+e.name+'). Il faut une adresse https et autoriser caméra et micro.';return false}
+}
+// Les textes viennent du prompteur en ligne des Shorts (lot 2) ; par défaut, la vidéo 5.
+fetch('../emerveillement-shorts-2/',{cache:'no-store'}).then(r=>r.text()).then(t=>{
+  const videos=JSON.parse(t.match(/const VIDEOS = (\[.*\]);/)[1]);
+  videos.forEach((v,k)=>$('choix').add(new Option('Vidéo '+(k+1)+' · '+v.titre,k)));
+  $('choix').onchange=()=>{const v=videos[$('choix').value];if(v){$('champ').value=v.morceaux.join('\n\n');noter('choix',$('choix').value)}};
+  const k=lire('choix','4');if(videos[k]){$('choix').value=k;$('choix').onchange()}
+}).catch(()=>{});
+$('pret').onclick=async()=>{noter('texte',$('champ').value);$('texte').textContent=$('champ').value;$('saisie').hidden=true;pos=0;$('zone').scrollTop=0;await camera()};
+$('editer').onclick=()=>{if(enreg?.state==='recording')return;arreterTexte();$('saisie').hidden=false};
+$('haut').onclick=()=>{pos=0;$('zone').scrollTop=0};
+
+function pas(t){
+  if(!roule)return;
+  pos+=(t-avant)/1000*$('vitesse').value;avant=t;$('zone').scrollTop=pos;
+  requestAnimationFrame(pas);
+}
+function lancerTexte(){if(roule)return;roule=true;pos=$('zone').scrollTop;$('defiler').textContent='❚❚ Pause';requestAnimationFrame(t=>{avant=t;pas(t)})}
+function arreterTexte(){roule=false;$('defiler').textContent='▶ Défiler'}
+$('defiler').onclick=()=>roule?arreterTexte():lancerTexte();
+
+$('rec').onclick=async()=>{
+  if(enreg?.state==='recording'){enreg.stop();arreterTexte();return}
+  if(!await camera())return;
+  if(!window.MediaRecorder){$('info').textContent="Ce navigateur ne sait pas enregistrer.";return}
+  if(!$('garder').hidden&&!confirm('La dernière prise n\'est peut-être pas enregistrée. Filmer par-dessus ?'))return;
+  const type=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+  morceaux=[];$('garder').hidden=true;
+  enreg=new MediaRecorder(flux,{mimeType:type,videoBitsPerSecond:12000000,audioBitsPerSecond:192000});
+  enreg.ondataavailable=e=>e.data.size&&morceaux.push(e.data);
+  enreg.onstop=()=>{
+    const ext=type.includes('mp4')?'mp4':'webm';
+    const fichier=new File(morceaux,'prise-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.'+ext,{type:type.split(';')[0]});
+    const g=$('garder');URL.revokeObjectURL(g.href);g.href=URL.createObjectURL(fichier);g.download=fichier.name;g.hidden=false;
+    g.onclick=async e=>{
+      if(!navigator.canShare?.({files:[fichier]}))return;   // sinon : téléchargement normal
+      e.preventDefault();
+      try{await navigator.share({files:[fichier]});g.hidden=true}catch{}
+    };
+    $('rec').textContent='● Filmer';verrou?.release();
+  };
+  enreg.start(1000);
+  $('rec').textContent='■ Arrêter';
+  try{verrou=await navigator.wakeLock?.request('screen')}catch{}
+  lancerTexte();
+};
+</script>
+</body>
+</html>
