@@ -32,6 +32,12 @@
   #stop { position:fixed; top:calc(6px + env(safe-area-inset-top, 0px)); right:max(10px, env(safe-area-inset-right, 0px)); min-height:34px; padding:0 10px; opacity:.45; font-size:14px; z-index:2; }
   body:not(.joue) #stop { display:none; }
   body.sans-suite #suite { display:none; }
+  /* Défilement : tout le texte, qui monte au rythme de la voix. Le mot à dire reste à la même hauteur. */
+  #fil { display:none; flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; font-weight:700; line-height:1.28; scrollbar-width:none; position:relative; cursor:pointer; user-select:none; -webkit-user-select:none; }
+  #fil::-webkit-scrollbar { display:none; }
+  #fil p { margin:0 0 .55em; } #fil p:first-child { padding-top:4vh; } #fil::after { content:""; display:block; height:75vh; }
+  #fil .dit { color:var(--dit); } #fil .ici { color:var(--accent); }
+  body.defile #scene { display:none; } body.defile #fil { display:block; }
   #taille { min-width:3.2em; text-align:center; color:var(--discret); font-variant-numeric:tabular-nums; }
   @media (prefers-reduced-motion:no-preference) { #morceau { transition:opacity .15s; } }
 </style>
@@ -40,6 +46,7 @@
   <header id="haut">
     <select id="video" aria-label="Vidéo à tourner"></select>
     <button id="go" type="button">Écouter ma voix</button>
+    <button id="mode" type="button"></button>
     <button id="prec" type="button" aria-label="Phrase précédente">‹</button>
     <button id="suiv" type="button" aria-label="Phrase suivante">›</button>
     <span id="compte"></span>
@@ -53,6 +60,7 @@
     <div id="morceau"></div>
     <div id="suite"></div>
   </main>
+  <div id="fil"></div>
 </div>
 
 <script>
@@ -90,17 +98,88 @@ function ajuster() {
   el.style.fontSize = Math.max(16, Math.floor(lo * f)) + "px";
 }
 
+// ---------- Défilement au rythme de la voix ----------
+let defile = lire("em:defile", true), fil = [], ici = 0, but = 0, haut = 0, avant = 0, doigt = false, finDoigt, nbRes = 0;
+const nets = s => s.toLowerCase().replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+function tailleFil() {
+  const f = TAILLES[t] / 100, z = $("fil");
+  z.style.fontSize = Math.max(18, Math.round(Math.min(window.innerHeight * .17, window.innerWidth * .115) * f)) + "px";
+}
+function poserFil() {
+  const z = $("fil"); z.innerHTML = ""; fil = []; ici = 0;
+  VIDEOS[v].morceaux.forEach((txt, k) => {
+    const p = document.createElement("p");
+    txt.split(" ").forEach(w => { const e = document.createElement("span"); e.textContent = w; p.append(e, " "); nets(w).forEach(n => fil.push({ n, e, k })); });
+    z.appendChild(p);
+  });
+  const f = document.createElement("p"); f.id = "finFil"; f.style.color = "var(--accent)";
+  f.textContent = v < VIDEOS.length - 1 ? `— Fin. Dis « suivante » pour : ${VIDEOS[v + 1].titre}` : "— Fin. C'était la dernière.";
+  z.appendChild(f); tailleFil(); but = haut = 0; z.scrollTop = 0; marquer(0);
+}
+function marquer(k) {
+  ici = Math.max(0, Math.min(fil.length - 1, k)); const e = fil[ici] && fil[ici].e; if (!e) return;
+  let vu = false;
+  $("fil").querySelectorAll("p:not(#finFil) span").forEach(x => { if (x === e) vu = true; const c = x === e ? "ici" : vu ? "" : "dit"; if (x.className !== c) x.className = c; });
+  but = Math.max(0, e.offsetTop - $("fil").clientHeight * .3);
+  $("compte").textContent = `${fil[ici].k + 1} / ${VIDEOS[v].morceaux.length}`;
+}
+function memeMot(a, b) {                       // une petite faute de reconnaissance est permise
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 2) return false;
+  const d = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) { let g = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const h = d[j]; d[j] = Math.min(h + 1, d[j - 1] + 1, g + (a[i - 1] !== b[j - 1])); g = h; } }
+  return d[b.length] <= (Math.min(a.length, b.length) > 6 ? 2 : 1);
+}
+// Retrouve dans le texte les derniers mots entendus : un mot changé ne gêne pas, une phrase reprise fait remonter.
+function suivreVoix(tous) {
+  if (ici >= fil.length - 2 && /^suivant/.test(tous[tous.length - 1] || "")) { avancerVideo(); return; }
+  const q = tous.slice(-6); if (!q.length || doigt) return;
+  let mieux = null;
+  for (let fin = 0; fin < Math.min(fil.length, ici + 30); fin++) {
+    let k = fin, note = 0, dernier = false;
+    for (let j = q.length - 1; j >= 0 && k >= 0; j--) {
+      let x = -1; for (let e = 0; e < 3 && k - e >= 0; e++) if (memeMot(q[j], fil[k - e].n)) { x = k - e; break; }
+      if (x >= 0) { note += q[j].length > 3 ? 1 : .45; if (j === q.length - 1 && x === fin) dernier = true; k = x - 1; }
+    }
+    if (!dernier) continue;
+    const saut = fin - ici, seuil = saut < -60 ? 3.2 : saut < 0 ? 2.6 : saut <= 4 ? .9 : saut <= 12 ? 1.8 : 2.6;
+    if (note < seuil) continue;
+    const total = note - Math.min(1.2, Math.abs(saut) * .03) - (saut < 0 ? .35 : 0);
+    if (!mieux || total > mieux.total) mieux = { fin, total };
+  }
+  if (mieux) marquer(mieux.fin);
+}
+function avancerVideo() { if (v < VIDEOS.length - 1) { v++; m = 0; fini = false; base = nbRes; afficher(); } }
+function avancerFil(sens) {                    // boutons et clavier : paragraphe suivant ou précédent
+  const k = fil[ici].k + sens;
+  if (k >= VIDEOS[v].morceaux.length) { avancerVideo(); return; }
+  marquer(fil.findIndex(x => x.k === Math.max(0, k)));
+}
+function glisser(x) {
+  const dt = Math.min(.1, (x - avant) / 1000 || 0), z = $("fil"); avant = x;
+  if (defile && !doigt) { if (Math.abs(haut - z.scrollTop) > 3) haut = z.scrollTop; haut += (but - haut) * Math.min(1, dt * 3.5); z.scrollTop = haut; }
+  requestAnimationFrame(glisser);
+}
+function poserMode(d) {
+  defile = d; garder("em:defile", d); document.body.classList.toggle("defile", d);
+  $("mode").textContent = d ? "Défilement" : "Phrase par phrase";
+  const k = d ? m : fil.length ? fil[ici].k : m; fini = false;
+  if (d) { afficher(); marquer(Math.max(0, fil.findIndex(x => x.k === k))); } else { m = k; afficher(); }
+}
+
 function poserTaille(k) {
   t = Math.max(0, Math.min(TAILLES.length - 1, k));
   document.body.classList.toggle("sans-suite", TAILLES[t] > 100);
   $("taille").textContent = TAILLES[t] > 100 ? "max +" : TAILLES[t] + " %";
   garder("em:taille", TAILLES[t]);
+  if (defile) { tailleFil(); marquer(ici); }
   ajuster();
 }
 
 function afficher() {
   const V = VIDEOS[v], el = $("morceau");
   $("video").value = v;
+  if (defile) { garder("em:v", v); poserFil(); return; }
   el.innerHTML = "";
   if (fini) {
     el.innerHTML = `<span id="fin">Vidéo ${v + 1} finie.</span>`;
@@ -121,6 +200,7 @@ function afficher() {
 }
 
 function avancer(sens) {
+  if (defile) { avancerFil(sens); return; }
   const V = VIDEOS[v];
   if (fini) {
     if (sens > 0 && v < VIDEOS.length - 1) { v++; m = 0; fini = false; }
@@ -168,6 +248,11 @@ function demarrerReco() {
     let t = "", final = false;
     for (let j = base; j < e.results.length; j++) { t += " " + e.results[j][0].transcript; final = e.results[j].isFinal; }
     // Une phrase finie qui ne correspond à rien : on l'oublie, pour ne pas mélanger deux morceaux.
+    nbRes = e.results.length;
+    if (defile) {                              // les derniers mots, même à cheval sur deux résultats
+      let d = ""; for (let j = Math.max(Math.min(base, e.results.length), e.results.length - 4); j < e.results.length; j++) d += " " + e.results[j][0].transcript;
+      suivreVoix(nets(d)); return;
+    }
     entendu(t, final);
     if (final) { base = e.results.length; consommes = 0; }
   };
@@ -211,6 +296,14 @@ $("go").addEventListener("click", basculer);
 $("stop").addEventListener("click", e => { e.stopPropagation(); basculer(); });
 $("petit").addEventListener("click", () => poserTaille(t - 1));
 $("grand").addEventListener("click", () => poserTaille(t + 1));
+$("mode").addEventListener("click", () => poserMode(!defile));
+// Au doigt : on fait glisser le texte, ou on touche un mot pour repartir de là.
+$("fil").addEventListener("touchstart", () => { doigt = true; clearTimeout(finDoigt); }, { passive: true });
+$("fil").addEventListener("touchend", () => { clearTimeout(finDoigt); finDoigt = setTimeout(() => {
+  const z = $("fil"), y = z.scrollTop + z.clientHeight * .3;
+  if (Math.abs(z.scrollTop - haut) > 12) { const k = fil.findIndex(x => x.e.offsetTop + x.e.offsetHeight >= y); if (k >= 0) marquer(k); haut = z.scrollTop; }
+  doigt = false; }, 600); }, { passive: true });
+$("fil").addEventListener("click", e => { const k = fil.findIndex(x => x.e === e.target); if (k >= 0) { haut = $("fil").scrollTop; marquer(k); doigt = false; clearTimeout(finDoigt); } });
 $("prec").addEventListener("click", () => avancer(-1));
 $("suiv").addEventListener("click", () => avancer(1));
 $("video").addEventListener("change", e => { v = +e.target.value; m = 0; fini = false; afficher(); e.target.blur(); });
@@ -225,10 +318,11 @@ document.addEventListener("keydown", e => {
   else if (e.key === "-") poserTaille(t - 1);
 });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && ecoute) garderEveille(); });
-window.addEventListener("resize", ajuster);
+window.addEventListener("resize", () => { ajuster(); if (defile) { tailleFil(); marquer(ici); } });
 if (document.fonts) document.fonts.ready.then(ajuster);
 if (!Reco) $("go").hidden = true;
-afficher();
+poserMode(defile);
 poserTaille(t);
+requestAnimationFrame(glisser);
 </script>
 </body></html>
