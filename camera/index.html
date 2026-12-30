@@ -63,12 +63,12 @@ async function camera(){
     return true;
   }catch(e){$('info').textContent='Caméra refusée ou indisponible ('+e.name+'). Il faut une adresse https et autoriser caméra et micro.';return false}
 }
-// Les textes viennent du prompteur en ligne des Shorts (lot 2) ; par défaut, la vidéo 5.
+// Les textes viennent du prompteur en ligne des Shorts (lot 2) ; par défaut, la première, sinon la dernière choisie (retenue par son numéro).
 fetch('../emerveillement-shorts-2/',{cache:'no-store'}).then(r=>r.text()).then(t=>{
   const videos=JSON.parse(t.match(/const VIDEOS = (\[.*\]);/)[1]);
-  videos.forEach((v,k)=>$('choix').add(new Option('Vidéo '+(k+1)+' · '+v.titre,k)));
-  $('choix').onchange=()=>{const v=videos[$('choix').value];if(v){$('champ').value=v.morceaux.join('\n\n');noter('choix',$('choix').value)}};
-  const k=lire('choix','4');if(videos[k]){$('choix').value=k;$('choix').onchange()}
+  videos.forEach((v,k)=>$('choix').add(new Option(v.date+' · '+v.titre,k)));
+  $('choix').onchange=()=>{const v=videos[$('choix').value];if(v){$('champ').value=v.morceaux.join('\n\n');noter('choix4',videos[$('choix').value].date)}};
+  const k=Math.max(0,videos.findIndex(v=>v.date===lire('choix4','')));if(videos[k]){$('choix').value=k;$('choix').onchange()}
 }).catch(()=>{});
 $('pret').onclick=async()=>{noter('texte',$('champ').value);$('texte').textContent=$('champ').value;$('saisie').hidden=true;pos=0;$('zone').scrollTop=0;await camera()};
 $('editer').onclick=()=>{if(enreg?.state==='recording')return;arreterTexte();$('saisie').hidden=false};
