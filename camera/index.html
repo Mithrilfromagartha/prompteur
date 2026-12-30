@@ -18,6 +18,8 @@ label{font-size:12px;display:flex;align-items:center;gap:4px}input[type=range]{w
 select{font:inherit;font-size:17px;padding:10px;border-radius:10px;background:#222;color:#fff;border:1px solid #444}
 textarea{flex:1;font:inherit;font-size:17px;border-radius:10px;padding:10px;background:#222;color:#fff;border:1px solid #444}
 #info{position:fixed;left:0;right:0;top:44%;text-align:center;font-size:14px;padding:0 12px;text-shadow:0 0 6px #000}
+#texte span.dit{opacity:.38}#texte span.ici{color:#ffd84d}
+#niveau{width:12px;height:12px;border-radius:50%;background:#555;flex:none}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -29,6 +31,8 @@ textarea{flex:1;font:inherit;font-size:17px;border-radius:10px;padding:10px;back
   <button id="editer">Texte</button>
   <button id="rec">● Filmer</button>
   <button id="defiler">▶ Défiler</button>
+  <button id="suivi">🎤 Suit ma voix</button>
+  <span id="niveau" title="Son du micro"></span>
   <button id="haut">↑ Début</button>
   <a class="b" id="garder" hidden>Enregistrer la vidéo</a>
   <label>Vitesse<input type="range" id="vitesse" min="10" max="120" value="40"></label>
@@ -70,22 +74,130 @@ fetch('../emerveillement-shorts-2/',{cache:'no-store'}).then(r=>r.text()).then(t
   $('choix').onchange=()=>{const v=videos[$('choix').value];if(v){$('champ').value=v.morceaux.join('\n\n');noter('choix4',videos[$('choix').value].date)}};
   const k=Math.max(0,videos.findIndex(v=>v.date===lire('choix4','')));if(videos[k]){$('choix').value=k;$('choix').onchange()}
 }).catch(()=>{});
-$('pret').onclick=async()=>{noter('texte',$('champ').value);$('texte').textContent=$('champ').value;$('saisie').hidden=true;pos=0;$('zone').scrollTop=0;await camera()};
-$('editer').onclick=()=>{if(enreg?.state==='recording')return;arreterTexte();$('saisie').hidden=false};
-$('haut').onclick=()=>{pos=0;$('zone').scrollTop=0};
 
-function pas(t){
-  if(!roule)return;
-  pos+=(t-avant)/1000*$('vitesse').value;avant=t;$('zone').scrollTop=pos;
-  requestAnimationFrame(pas);
+// ---------- Suivi de la voix ----------
+// 'mots' : la reconnaissance vocale du téléphone retrouve le mot dit dans le texte.
+// 'souffle' : secours, le texte avance quand on entend une voix et s'arrête au silence.
+// 'vitesse' : défilement régulier, comme avant.
+let mode=lire('mode','voix'),methode='vitesse',mots=[],ici=0,cible=0,reco=null,voulu=false,refus=0,ctx,ana,tampon,fondSonore=.006,parle=0,niveauMax=0,dernierSon=0;
+const net=t=>t.toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim().split(' ').filter(Boolean);
+function poserTexte(t){
+  const z=$('texte');z.textContent='';mots=[];ici=0;
+  for(const bout of t.split(/(\s+)/)){
+    if(!bout.trim()){z.append(bout);continue}
+    const e=document.createElement('span');e.textContent=bout;z.append(e);
+    for(const m of net(bout))mots.push({m,e});
+  }
 }
-function lancerTexte(){if(roule)return;roule=true;pos=$('zone').scrollTop;$('defiler').textContent='❚❚ Pause';requestAnimationFrame(t=>{avant=t;pas(t)})}
+function proche(a,b){                                   // même mot, à une petite faute près
+  if(a===b)return true;
+  if(a.length<4||b.length<4||Math.abs(a.length-b.length)>2)return false;
+  let d=[...Array(b.length+1).keys()];
+  for(let i=1;i<=a.length;i++){let g=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const h=d[j];d[j]=Math.min(h+1,d[j-1]+1,g+(a[i-1]!==b[j-1]));g=h}}
+  return d[b.length]<=(Math.min(a.length,b.length)>6?2:1);
+}
+const poids=m=>m.length>3?1:.45;
+function caler(entendu){                                // entendu : tous les mots compris jusqu'ici
+  const q=entendu.slice(-6);if(!q.length||!mots.length)return;
+  let mieux=null;
+  for(let fin=0;fin<Math.min(mots.length,ici+30);fin++){
+    let k=fin,note=0,n=0,dernier=false;
+    for(let j=q.length-1;j>=0&&k>=0;j--){               // on remonte, un mot sauté est permis des deux côtés
+      let v=-1;for(let e=0;e<3&&k-e>=0;e++)if(proche(q[j],mots[k-e].m)){v=k-e;break}
+      if(v>=0){note+=poids(q[j]);n++;if(j===q.length-1&&v===fin)dernier=true;k=v-1}
+    }
+    if(!dernier)continue;
+    const saut=fin-ici,seuil=saut<-60?3.2:saut<0?2.6:saut<=4?.9:saut<=12?1.8:2.6;
+    if(note<seuil)continue;
+    const total=note-Math.min(1.2,Math.abs(saut)*.03)-(saut<0?.35:0);
+    if(!mieux||total>mieux.total)mieux={fin,total};
+  }
+  if(mieux)aller(mieux.fin);
+}
+function aller(k){
+  ici=k;const e=mots[k]?.e;if(!e)return;
+  let vu=false;for(const x of $('texte').children){if(x===e)vu=true;x.className=x===e?'ici':vu?'':'dit'}
+  cible=Math.max(0,e.offsetTop-$('zone').clientHeight*.3);
+}
+function lireReco(){
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return false;
+  voulu=true;if(reco)return true;
+  reco=new R();reco.lang='fr-FR';reco.continuous=true;reco.interimResults=true;
+  reco.onresult=e=>{refus=0;let t='';for(let i=Math.max(0,e.results.length-4);i<e.results.length;i++)t+=' '+e.results[i][0].transcript;if(mode==='voix'){methode='mots';caler(net(t))}};
+  reco.onerror=e=>{if(['not-allowed','service-not-allowed','audio-capture','language-not-supported'].includes(e.error))refus+=3;else if(e.error!=='no-speech'&&e.error!=='aborted')refus++};
+  reco.onend=()=>{reco=null;if(!voulu)return;if(refus>=3){secours('reconnaissance indisponible');return}setTimeout(()=>voulu&&lireReco(),150)};
+  try{reco.start();return true}catch{reco=null;return false}
+}
+function couperReco(){voulu=false;try{reco?.abort()}catch{}reco=null}
+function secours(raison){
+  couperReco();methode='souffle';
+  dire('Suivi simple ('+raison+') : le texte avance quand tu parles, règle la vitesse.',6000);
+}
+let effacer;function dire(t,ms){clearTimeout(effacer);$('info').textContent=t;if(ms)effacer=setTimeout(()=>$('info').textContent='',ms)}
+function ecouter(){
+  try{
+    ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume();
+    ana=ctx.createAnalyser();ana.fftSize=1024;tampon=new Float32Array(1024);ctx.createMediaStreamSource(flux).connect(ana);
+  }catch{ana=null}
+  const piste=flux.getAudioTracks()[0];dernierSon=performance.now();
+  if(piste)piste.onmute=piste.onended=()=>sonPerdu();
+}
+async function sonPerdu(){                             // la reconnaissance a pris le micro : le son de la vidéo passe avant
+  if(!reco&&!voulu)return;
+  const filmait=enreg?.state==='recording';
+  secours('le micro ne peut pas faire les deux');
+  if(filmait){dire('⚠ Le son de cette prise a été coupé. Arrête et refais-la : le problème est réglé.');return}
+  flux.getTracks().forEach(t=>t.stop());flux=null;await camera();ecouter();
+}
+function demarrerSuivi(){
+  if(mode!=='voix'){couperReco();methode='vitesse';return}
+  if(refus>=3){methode='souffle';return}
+  if(lireReco())methode='mots';else secours('ce navigateur ne reconnaît pas la voix');
+}
+function majSuivi(){$('suivi').textContent=mode==='voix'?'🎤 Suit ma voix':'⏱ Vitesse fixe';$('suivi').style.background=mode==='voix'?'#1f7a4d':'#333'}
+$('suivi').onclick=()=>{mode=mode==='voix'?'fixe':'voix';noter('mode',mode);refus=0;majSuivi();if(flux)demarrerSuivi()};
+majSuivi();
+
+$('pret').onclick=async()=>{noter('texte',$('champ').value);poserTexte($('champ').value);$('saisie').hidden=true;$('zone').scrollTop=pos=cible=0;refus=0;
+  if(await camera()){ecouter();demarrerSuivi()}};
+$('editer').onclick=()=>{if(enreg?.state==='recording')return;arreterTexte();couperReco();$('saisie').hidden=false};
+$('haut').onclick=()=>{ici=0;aller(0);pos=cible=0;$('zone').scrollTop=0};
+
+// Au doigt : on remonte ou descend le texte, et le suivi repart de la ligne placée en haut.
+let doigt=false,finDoigt;
+$('zone').addEventListener('touchstart',()=>{doigt=true;clearTimeout(finDoigt)},{passive:true});
+$('zone').addEventListener('touchend',()=>{clearTimeout(finDoigt);finDoigt=setTimeout(()=>{
+  const y=$('zone').scrollTop+$('zone').clientHeight*.3;pos=$('zone').scrollTop;
+  const k=mots.findIndex(x=>x.e.offsetTop+x.e.offsetHeight>=y);if(k>=0){aller(k);cible=pos}
+  doigt=false},700)},{passive:true});
+
+let precedent=0;
+function image(t){                                      // une seule boucle : niveau du micro, puis déplacement du texte
+  const dt=Math.min(.1,(t-precedent)/1000||0);precedent=t;
+  if(ana){
+    ana.getFloatTimeDomainData(tampon);let v=0;for(const x of tampon)v+=x*x;v=Math.sqrt(v/tampon.length);
+    fondSonore+=(v-fondSonore)*(v<fondSonore?.2:.0015);
+    if(v>Math.max(.008,fondSonore*2.5))parle=t;
+    if(v>1e-6)dernierSon=t;
+    $('niveau').style.background=t-dernierSon>1500?'#d92d20':t-parle<250?'#35d07f':'#555';
+    if(voulu&&t-dernierSon>2500){dernierSon=t;sonPerdu()}
+  }
+  if(!doigt){
+    if(methode==='mots'){const z=$('zone').scrollTop;pos=Math.abs(pos-z)>3?z:pos;pos+=(cible-pos)*Math.min(1,dt*3.2);$('zone').scrollTop=pos}
+    else if(roule&&(methode==='vitesse'||t-parle<450)){pos+=dt*$('vitesse').value;$('zone').scrollTop=pos}
+  }
+  requestAnimationFrame(image);
+}
+requestAnimationFrame(image);
+function lancerTexte(){if(roule)return;roule=true;pos=$('zone').scrollTop;$('defiler').textContent='❚❚ Pause'}
 function arreterTexte(){roule=false;$('defiler').textContent='▶ Défiler'}
 $('defiler').onclick=()=>roule?arreterTexte():lancerTexte();
 
 $('rec').onclick=async()=>{
   if(enreg?.state==='recording'){enreg.stop();arreterTexte();return}
+  if(mode==='voix'&&!reco&&methode!=='souffle')demarrerSuivi();   // sur le geste : l'iPhone l'exige parfois
   if(!await camera())return;
+  ctx?.resume();
   if(!window.MediaRecorder){$('info').textContent="Ce navigateur ne sait pas enregistrer.";return}
   if(!$('garder').hidden&&!confirm('La dernière prise n\'est peut-être pas enregistrée. Filmer par-dessus ?'))return;
   const type=['video/mp4;codecs=avc1,mp4a','video/mp4','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
