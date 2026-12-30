@@ -37,6 +37,9 @@
   #fil::-webkit-scrollbar { display:none; }
   #fil p { margin:0 0 .55em; } #fil p:first-child { padding-top:4vh; } #fil::after { content:""; display:block; height:75vh; }
   #fil .dit { color:var(--dit); } #fil .ici { color:var(--accent); }
+  /* À la main (Charles, 30/12) : rien ne bouge tout seul, on fait défiler au doigt. MANUEL = false remet le suivi de la voix. */
+  body.manuel #go, body.manuel #mode, body.manuel #compte, body.manuel #etat { display:none; }
+  body.manuel #haut { transition:margin-top .2s; } body.manuel.lit #haut { display:none; }
   body.defile #scene { display:none; } body.defile #fil { display:block; }
   #taille { min-width:3.2em; text-align:center; color:var(--discret); font-variant-numeric:tabular-nums; }
   @media (prefers-reduced-motion:no-preference) { #morceau { transition:opacity .15s; } }
@@ -47,8 +50,8 @@
     <select id="video" aria-label="Vidéo à tourner"></select>
     <button id="go" type="button">Écouter ma voix</button>
     <button id="mode" type="button"></button>
-    <button id="prec" type="button" aria-label="Phrase précédente">‹</button>
-    <button id="suiv" type="button" aria-label="Phrase suivante">›</button>
+    <button id="prec" type="button" aria-label="Précédent">‹</button>
+    <button id="suiv" type="button" aria-label="Suivant">›</button>
     <span id="compte"></span>
     <button id="petit" type="button" aria-label="Texte plus petit">A−</button>
     <span id="taille"></span>
@@ -99,7 +102,9 @@ function ajuster() {
 }
 
 // ---------- Défilement au rythme de la voix ----------
-let defile = lire("em:defile", true), fil = [], ici = 0, but = 0, haut = 0, avant = 0, doigt = false, finDoigt, nbRes = 0;
+const MANUEL = true;
+document.body.classList.toggle("manuel", MANUEL);
+let defile = MANUEL || lire("em:defile", true), fil = [], ici = 0, but = 0, haut = 0, avant = 0, doigt = false, finDoigt, nbRes = 0;
 const nets = s => s.toLowerCase().replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
 function tailleFil() {
   const f = TAILLES[t] / 100, z = $("fil");
@@ -113,10 +118,11 @@ function poserFil() {
     z.appendChild(p);
   });
   const f = document.createElement("p"); f.id = "finFil"; f.style.color = "var(--accent)";
-  f.textContent = v < VIDEOS.length - 1 ? `— Fin. Dis « suivante » pour : ${VIDEOS[v + 1].titre}` : "— Fin. C'était la dernière.";
+  f.textContent = v < VIDEOS.length - 1 ? `— Fin. ${MANUEL ? "Touche ici" : "Dis « suivante »"} pour : ${VIDEOS[v + 1].titre}` : "— Fin. C'était la dernière.";
   z.appendChild(f); tailleFil(); but = haut = 0; z.scrollTop = 0; marquer(0);
 }
 function marquer(k) {
+  if (MANUEL) return;
   ici = Math.max(0, Math.min(fil.length - 1, k)); const e = fil[ici] && fil[ici].e; if (!e) return;
   let vu = false;
   $("fil").querySelectorAll("p:not(#finFil) span").forEach(x => { if (x === e) vu = true; const c = x === e ? "ici" : vu ? "" : "dit"; if (x.className !== c) x.className = c; });
@@ -157,7 +163,7 @@ function avancerFil(sens) {                    // boutons et clavier : paragraph
 }
 function glisser(x) {
   const dt = Math.min(.1, (x - avant) / 1000 || 0), z = $("fil"); avant = x;
-  if (defile && !doigt) { if (Math.abs(haut - z.scrollTop) > 3) haut = z.scrollTop; haut += (but - haut) * Math.min(1, dt * 3.5); z.scrollTop = haut; }
+  if (defile && !doigt && !MANUEL) { if (Math.abs(haut - z.scrollTop) > 3) haut = z.scrollTop; haut += (but - haut) * Math.min(1, dt * 3.5); z.scrollTop = haut; }
   requestAnimationFrame(glisser);
 }
 function poserMode(d) {
@@ -200,6 +206,7 @@ function afficher() {
 }
 
 function avancer(sens) {
+  if (MANUEL) { const k = v + sens; if (k >= 0 && k < VIDEOS.length) { v = k; m = 0; fini = false; afficher(); } return; }
   if (defile) { avancerFil(sens); return; }
   const V = VIDEOS[v];
   if (fini) {
@@ -303,7 +310,10 @@ $("fil").addEventListener("touchend", () => { clearTimeout(finDoigt); finDoigt =
   const z = $("fil"), y = z.scrollTop + z.clientHeight * .3;
   if (Math.abs(z.scrollTop - haut) > 12) { const k = fil.findIndex(x => x.e.offsetTop + x.e.offsetHeight >= y); if (k >= 0) marquer(k); haut = z.scrollTop; }
   doigt = false; }, 600); }, { passive: true });
-$("fil").addEventListener("click", e => { const k = fil.findIndex(x => x.e === e.target); if (k >= 0) { haut = $("fil").scrollTop; marquer(k); doigt = false; clearTimeout(finDoigt); } });
+// À la main : la barre s'efface dès qu'on descend, et l'écran reste allumé.
+$("fil").addEventListener("scroll", () => { if (MANUEL) document.body.classList.toggle("lit", $("fil").scrollTop > 60); }, { passive: true });
+if (MANUEL) document.addEventListener("pointerdown", () => { if (!veille || veille.released) garderEveille(); });
+$("fil").addEventListener("click", e => { if (MANUEL) { if (e.target.id === "finFil") avancer(1); return; } const k = fil.findIndex(x => x.e === e.target); if (k >= 0) { haut = $("fil").scrollTop; marquer(k); doigt = false; clearTimeout(finDoigt); } });
 $("prec").addEventListener("click", () => avancer(-1));
 $("suiv").addEventListener("click", () => avancer(1));
 $("video").addEventListener("change", e => { v = +e.target.value; m = 0; fini = false; afficher(); e.target.blur(); });
@@ -311,13 +321,14 @@ $("video").addEventListener("change", e => { v = +e.target.value; m = 0; fini = 
 $("scene").addEventListener("click", e => avancer(e.clientX < window.innerWidth / 3 ? -1 : 1));
 document.addEventListener("keydown", e => {
   if (e.target.matches("select")) return;
+  if (MANUEL && ["PageDown", "PageUp", " ", "ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); $("fil").scrollBy({ top: (/Up/.test(e.key) ? -1 : 1) * $("fil").clientHeight * .45, behavior: "smooth" }); return; }
   if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); avancer(1); }
   else if (e.key === "ArrowLeft" || e.key === "PageUp") avancer(-1);
   else if (e.key.toLowerCase() === "m") basculer();
   else if (e.key === "+" || e.key === "=") poserTaille(t + 1);
   else if (e.key === "-") poserTaille(t - 1);
 });
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && ecoute) garderEveille(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (ecoute || MANUEL)) garderEveille(); });
 window.addEventListener("resize", () => { ajuster(); if (defile) { tailleFil(); marquer(ici); } });
 if (document.fonts) document.fonts.ready.then(ajuster);
 if (!Reco) $("go").hidden = true;
